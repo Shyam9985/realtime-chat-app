@@ -13,7 +13,9 @@ router.post('/login', checkRateLimit(5 / 900, 5), audit('USER', 'LOGIN'), authCt
 router.post('/logout', checkRateLimit(0.5, 10), audit('USER', 'LOGOUT'), authCtrl.logOut);
 router.get('/reset-password/send-email', authmdlwre.isAuthenticated, checkRateLimit(3 / 3600, 3), audit('USER', 'RESET_PASSWORD_EMAIL'), authCtrl.sendResetPasswordEmail);
 router.post('/email/verify-otp', checkRateLimit(5 / 900, 5), audit('USER', 'VERIFY_OTP'), authCtrl.verifyEmailOtp);
-router.post('/forgot-password', checkRateLimit(3 / 3600, 3), audit('USER', 'FORGOT_PASSWORD'), authCtrl.forgotPassword);
+// capped per-ip AND per-email: the per-email bucket bounds how many reset OTPs (now a visible push to
+// the account's phones) one address can trigger, so forgot-password cannot be used to spam a victim
+router.post('/forgot-password', checkRateLimit(3 / 3600, 3), checkRateLimit(3 / 3600, 3, { by: 'email' }), audit('USER', 'FORGOT_PASSWORD'), authCtrl.forgotPassword);
 router.post('/update-password', checkRateLimit(5 / 900, 5), audit('USER', 'UPDATE_PASSWORD'), authCtrl.updatePassword);
 
 

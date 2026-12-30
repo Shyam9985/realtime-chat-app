@@ -3,6 +3,7 @@ const bcrypt = require('bcrypt');
 const authMdl = require('../models/authMdl');
 const keysMdl = require('../models/keysMdl');
 const keysService = require('./keysService');
+const pushService = require('./pushService');
 const resutils = require('../utils/response.utils');
 const emailutils = require('../utils/email.utils');
 const { log } = require('../utils/log.utils');
@@ -76,8 +77,34 @@ const sendOtpEmail = async (email, data, user) => {
 
     if (!mail?.success) resutils.createError('emailNotSent', 'Unable to send email right now. please try again.');
 
-    return { email: mail.email, message_key: logged?.insertId, message_id: mail.messageId };
+    return { email: mail.email, message_key: logged?.insertId, message_id: mail.messageId, channel: 'email' };
 }
+
+// records a push-delivered OTP in the SAME audit log the verify/update steps read, with email_status
+// 'SUCCESS' so getOTPData / getLatestMailByRequest find it exactly like an emailed OTP. the stored OTP,
+// its expiry and its message_key are identical whichever channel delivered it: only the delivery differs
+const logPushOtp = async (email, data, pushResult, user) => {
+    const logRow = {
+        to: email, subject: data.subject, body: data.body, status: 'SUCCESS',
+        messageId: null, response: { channel: 'push', ...pushResult }, key: data.key, reason: data.reason
+    };
+    const logged = await authMdl.logEMail(logRow, user);
+    return { email, message_key: logged?.insertId, message_id: null, channel: 'push' };
+};
+
+// push first, email fallback: the OTP goes to the account's registered devices as a visible notification;
+// only when none receive it (the account has no active device, or push is switched off) is it emailed.
+// push never throws here - a slow or broken Firebase just means we fall back to email
+const deliverOtp = async ({ userId, email, data, user = null }) => {
+    let pushResult = { sent: 0 };
+    try {
+        pushResult = await pushService.sendOtpToUser(userId, { otp: data.key, reason: data.reason });
+    } catch (error) {
+        log('[auth] OTP push failed, falling back to email: ' + (error?.message || error));
+    }
+    if (pushResult?.sent > 0) return logPushOtp(email, data, pushResult, user);
+    return sendOtpEmail(email, data, user);
+};
 
 // generates a signed jwt for the given user row and session
 exports.generateJWToken = async (user, session_id) => {
@@ -200,7 +227,7 @@ exports.sendForgotPasswordOtpSrvc = async (email, fullName, user = null) => {
         intro: `We received a request to update your ${APP_NAME} account password.`
     });
 
-    return sendOtpEmail(email, data, user);
+    return deliverOtp({ userId: account[0].user_id, email, data, user });
 }
 
 // sends the reset password OTP mail for the logged in user
@@ -215,7 +242,7 @@ exports.sendResetPasswordOtpSrvc = async (user) => {
         intro: `We received a request to reset your ${APP_NAME} account password.`
     });
 
-    return sendOtpEmail(user.email, data, user);
+    return deliverOtp({ userId: user.user_id, email: user.email, data, user });
 }
 
 // validates the entered OTP and marks it as used
