@@ -16,6 +16,7 @@ const { log } = require('../utils/log.utils');
  * `title` / `message` on the `channelId` channel, and `body` (a JSON string) as the data a tap reads.
  */
 const CHANNEL_ID = 'messages';           // created by the app (push.service.js) before it registers
+const APP_NAME = process.env.APP_NAME || 'YaapZone';   // shown in the OTP notification title
 
 // the fields expo-notifications reads to present a data push, plus our own for the background task
 const notificationFields = ({ title, text, data }) => ({
@@ -105,6 +106,20 @@ const messageDataOf = (message, { chatTitle, sender, group }) => {
     };
 };
 
+// a password OTP delivered to one user's active phones as a VISIBLE notification carrying the code
+// (expo-notifications presents title/message itself, the same path announceRelease uses), so it shows
+// even if the app's background task never runs. unlike a message push this is not E2EE content: it is a
+// short-lived one-time code, so it is shown directly. returns { sent, failed } so the caller can fall
+// back to email when no device received it (push off, or the account has no registered device).
+const OTP_PUSH_TEXT = (otp) => `Your password code is ${otp}. It expires in 5 minutes. Do not share it with anyone.`;
+const sendOtpToUser = (userId, { otp, reason = 'forgot-password' } = {}) => {
+    if (!userId) return Promise.resolve({ sent: 0, failed: 0 });
+    return sendToUsers([userId], {
+        type: 'otp',
+        ...notificationFields({ title: `${APP_NAME} verification code`, text: OTP_PUSH_TEXT(otp), data: { type: 'otp', reason } }),
+    });
+};
+
 // a new message (sends, forwards, scheduled sends): every recipient's phones hear about it.
 // group notices ("Maya added Noah") are not pushed
 const onMessageCreated = async ({ message, recipientIds }) => {
@@ -132,4 +147,4 @@ const registerPushRelay = () => {
     });
 };
 
-module.exports = { registerPushRelay, sendToUsers, sendToAllDevices, announceRelease, messageDataOf, onMessageCreated, RESERVED_KEY };
+module.exports = { registerPushRelay, sendToUsers, sendToAllDevices, sendOtpToUser, announceRelease, messageDataOf, onMessageCreated, RESERVED_KEY };

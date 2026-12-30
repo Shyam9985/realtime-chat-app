@@ -1,7 +1,11 @@
 const nodemailer = require('nodemailer');
+const { randomInt } = require('crypto');
 
+// a cryptographically random 6-digit OTP, zero-padded so it is always exactly 6 digits
+// (e.g. 004213). returned as a string so a leading zero survives; the stored verify_key is
+// compared as a string on verification
 exports.get6DigitOtp = () => {
-    return parseInt(Math.random(9) * 1000000);
+    return String(randomInt(0, 1000000)).padStart(6, '0');
 }
 
 // sends the mail to each address and reports every attempt; recording them in the email log is the
